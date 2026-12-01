@@ -4439,22 +4439,22 @@ async function pushDraw() {
     '<div class="chips" style="margin-top:10px"><button class="chip" data-act="pushtest" type="button">📨 Enviar aviso de prueba</button><button class="chip" data-act="pushoff" type="button">🔕 Desactivar en este móvil</button></div>' +
     '<small style="display:block;margin-top:6px;color:var(--muted)">La hora elegida se aplica a los dos móviles.</small>' + remHtml();
   box.innerHTML = h;
-  if (st === 'on') remList();
+  if (st === 'on') { remList(); remSel(); }
 }
 /* ---- Recordatorios a mi hora (como una alarma: fecha + hora + texto) ---- */
-const REM = { open: false, rid: '' };
+const REM = { open: false, rid: '', edit: '', f: null, items: [] };
 const remLocal = d => ymd(d) + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 const remFmt = iso => { const d = new Date(iso), t = new Date(), tm = addDays(t, 1), hm = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }); return (ymd(d) === ymd(t) ? 'Hoy' : ymd(d) === ymd(tm) ? 'Mañana' : d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + hm; };
 function remHtml() {
   const inp = 'padding:12px;border:1px solid var(--border,#355570);border-radius:9px;background:var(--surface2);color:var(--text);font:inherit;font-size:16px;min-width:0;flex:1';
   let h = '<h3 style="margin:18px 0 6px">⏰ Recordatorios a mi hora</h3><small style="display:block;color:var(--muted);margin-bottom:6px">Elige día y hora y te aviso con la app cerrada (p. ej. «esta noche, dejar la masa en el congelador»).</small><div id="remList"></div>';
   if (!REM.open) return h + '<button class="btn secondary" data-rem="open" type="button" style="width:100%;margin-top:8px">➕ Nuevo recordatorio</button>';
-  const now = new Date(), def = new Date(now.getTime() + 36e5);
-  return h + `<div class="field"><label>¿Qué quieres que te recuerde?</label><input id="remTxt" type="text" placeholder="Ej.: Preparar la masa para mañana" style="${inp};width:100%;box-sizing:border-box" autocomplete="off"></div>` +
+  const now = new Date(), def = REM.f ? REM.f.at : new Date(now.getTime() + 36e5), ftxt = REM.f ? REM.f.txt : '';
+  return h + `<div class="field"><label>¿Qué quieres que te recuerde?</label><input id="remTxt" type="text" value="${esc(ftxt)}" placeholder="Ej.: Preparar la masa para mañana" style="${inp};width:100%;box-sizing:border-box" autocomplete="off"></div>` +
     `<div class="field"><label>Receta (opcional)</label><div id="remSel"></div><input id="remQ" type="search" placeholder="🔎 Busca una receta: escribe unas letras" style="${inp};width:100%;box-sizing:border-box" autocomplete="off"><div id="remRes"></div></div>` +
-    `<div class="field"><label>Día y hora</label><div style="display:flex;gap:8px"><input id="remD" type="date" value="${ymd(def)}" min="${ymd(now)}" style="${inp}"><input id="remT" type="time" value="${String(def.getHours()).padStart(2, '0')}:${String(def.getMinutes()).padStart(2, '0')}" style="${inp}"></div></div>` +
+    `<div class="field"><label>Día y hora</label><div style="display:flex;gap:8px"><input id="remD" type="date" value="${ymd(def)}" min="${ymd(def < now ? def : now)}" style="${inp}"><input id="remT" type="time" value="${String(def.getHours()).padStart(2, '0')}:${String(def.getMinutes()).padStart(2, '0')}" style="${inp}"></div></div>` +
     '<div class="chips" style="margin:6px 0"><button class="chip" data-rem="q" data-v="h1" type="button">En 1 hora</button><button class="chip" data-rem="q" data-v="n21" type="button">Esta noche 21:00</button><button class="chip" data-rem="q" data-v="m9" type="button">Mañana 9:00</button><button class="chip" data-rem="q" data-v="m18" type="button">Mañana 18:00</button></div>' +
-    '<div style="display:flex;gap:8px;margin-top:8px"><button class="btn secondary" data-rem="cancel" type="button" style="flex:1">Cancelar</button><button class="btn" data-rem="save" type="button" style="flex:1">⏰ Crear aviso</button></div>';
+    '<div style="display:flex;gap:8px;margin-top:8px"><button class="btn secondary" data-rem="cancel" type="button" style="flex:1">Cancelar</button><button class="btn" data-rem="save" type="button" style="flex:1">' + (REM.edit ? '💾 Guardar cambios' : '⏰ Crear aviso') + '</button></div>';
 }
 async function remList() {
   const el = $('remList'); if (!el || !db.user) return;
@@ -4462,7 +4462,8 @@ async function remList() {
     const { data, error } = await sb.from('push_queue').select('id,title,body,send_at').like('tag', 'rem|%').eq('sent', false).gte('send_at', new Date(Date.now() - 6e4).toISOString()).order('send_at');
     if (error) throw error;
     const box = $('remList'); if (!box) return;
-    box.innerHTML = (data || []).length ? data.map(r => `<div class="grow"><div class="grow1" style="flex-wrap:wrap"><b style="flex:1;min-width:160px">${esc(r.title.replace(/^⏰\s*/, ''))}<br><small style="font-weight:400">🕐 ${esc(remFmt(r.send_at))}${r.body && r.body !== 'Recordatorio' ? ' · ' + esc(r.body) : ''}</small></b><button class="btn secondary" data-rem="del" data-id="${esc(r.id)}" type="button">🗑️</button></div></div>`).join('') : '<small style="color:var(--muted)">No tienes recordatorios pendientes.</small>';
+    REM.items = data || [];
+    box.innerHTML = (data || []).length ? data.map(r => `<div class="grow"><div class="grow1" style="flex-wrap:wrap"><b style="flex:1;min-width:160px">${esc(r.title.replace(/^⏰\s*/, ''))}<br><small style="font-weight:400">🕐 ${esc(remFmt(r.send_at))}${r.body && r.body !== 'Recordatorio' ? ' · ' + esc(r.body) : ''}</small></b><button class="btn secondary" data-rem="edit" data-id="${esc(r.id)}" type="button">✏️</button><button class="btn secondary" data-rem="del" data-id="${esc(r.id)}" type="button">🗑️</button></div></div>`).join('') : '<small style="color:var(--muted)">No tienes recordatorios pendientes.</small>';
   } catch (e) { el.innerHTML = '<small style="color:var(--muted)">No se pudieron cargar los recordatorios.</small>'; }
 }
 async function remSave() {
@@ -4473,9 +4474,10 @@ async function remSave() {
   const at = new Date(d + 'T' + t + ':00');
   if (isNaN(at) || at.getTime() < Date.now() + 3e4) return toast('Esa hora ya ha pasado: elige una futura');
   try {
-    const { error } = await sb.from('push_queue').insert({ user_id: db.user.id, tag: 'rem|' + Date.now().toString(36), title: '⏰ ' + (txt || ('Receta: ' + rec.name)), body: rec ? (txt ? 'Receta: ' : '') + (txt ? rec.name : 'Recordatorio') : 'Recordatorio', send_at: at.toISOString() });
+    const row = { title: '⏰ ' + (txt || ('Receta: ' + rec.name)), body: rec ? (txt ? 'Receta: ' + rec.name : 'Recordatorio') : 'Recordatorio', send_at: at.toISOString() };
+    const { error } = REM.edit ? await sb.from('push_queue').update(row).eq('id', REM.edit) : await sb.from('push_queue').insert({ user_id: db.user.id, tag: 'rem|' + Date.now().toString(36), ...row });
     if (error) throw error;
-    REM.open = false; REM.rid = ''; toast('⏰ Aviso creado para ' + remFmt(at.toISOString()).toLowerCase()); pushDraw();
+    const was = REM.edit; REM.open = false; REM.rid = ''; REM.edit = ''; REM.f = null; toast((was ? '💾 Aviso cambiado para ' : '⏰ Aviso creado para ') + remFmt(at.toISOString()).toLowerCase()); pushDraw();
   } catch (e) { toast('No se pudo crear: ' + e.message); }
 }
 function remSel() {
@@ -4492,8 +4494,17 @@ $('optBody').addEventListener('input', e => {
 });
 $('optBody').addEventListener('click', async e => {
   const b = e.target.closest('[data-rem]'); if (!b) return; const a = b.dataset.rem;
-  if (a === 'open') { REM.open = true; REM.rid = ''; await pushDraw(); const t = $('remTxt'); if (t) t.focus(); return; }
-  if (a === 'cancel') { REM.open = false; REM.rid = ''; return pushDraw(); }
+  if (a === 'open') { REM.open = true; REM.rid = ''; REM.edit = ''; REM.f = null; await pushDraw(); const t = $('remTxt'); if (t) t.focus(); return; }
+  if (a === 'cancel') { REM.open = false; REM.rid = ''; REM.edit = ''; REM.f = null; return pushDraw(); }
+  if (a === 'edit') {
+    const r = REM.items.find(x => x.id === b.dataset.id); if (!r) return;
+    const t = r.title.replace(/^⏰\s*/, ''), byName = n => RECIPES.find(x => x.name === n);
+    let rec = null, txt = t;
+    if (/^Receta: /.test(r.body || '')) rec = byName(r.body.slice(8));
+    else if (/^Receta: /.test(t) && byName(t.slice(8))) { rec = byName(t.slice(8)); txt = ''; }
+    REM.open = true; REM.edit = r.id; REM.rid = rec ? rec.id : ''; REM.f = { txt, at: new Date(r.send_at) };
+    await pushDraw(); const el = $('remTxt'); if (el) el.scrollIntoView({ block: 'center' }); return;
+  }
   if (a === 'pick') { const r = RECIPES.find(x => x.id === b.dataset.id); if (!r) return; REM.rid = r.id; const t = $('remTxt'); if (t && !t.value.trim()) t.value = 'Preparar ' + r.name; $('remQ').value = ''; $('remRes').innerHTML = ''; return remSel(); }
   if (a === 'unpick') { REM.rid = ''; remSel(); const q = $('remQ'); if (q) q.focus(); return; }
   if (a === 'save') return remSave();
