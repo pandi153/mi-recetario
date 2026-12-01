@@ -4442,17 +4442,16 @@ async function pushDraw() {
   if (st === 'on') remList();
 }
 /* ---- Recordatorios a mi hora (como una alarma: fecha + hora + texto) ---- */
-const REM = { open: false };
+const REM = { open: false, rid: '' };
 const remLocal = d => ymd(d) + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 const remFmt = iso => { const d = new Date(iso), t = new Date(), tm = addDays(t, 1), hm = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }); return (ymd(d) === ymd(t) ? 'Hoy' : ymd(d) === ymd(tm) ? 'Mañana' : d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + hm; };
 function remHtml() {
   const inp = 'padding:12px;border:1px solid var(--border,#355570);border-radius:9px;background:var(--surface2);color:var(--text);font:inherit;font-size:16px;min-width:0;flex:1';
-  const recs = [...RECIPES].sort((x, y) => String(x.name).localeCompare(String(y.name), 'es')).map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
   let h = '<h3 style="margin:18px 0 6px">⏰ Recordatorios a mi hora</h3><small style="display:block;color:var(--muted);margin-bottom:6px">Elige día y hora y te aviso con la app cerrada (p. ej. «esta noche, dejar la masa en el congelador»).</small><div id="remList"></div>';
   if (!REM.open) return h + '<button class="btn secondary" data-rem="open" type="button" style="width:100%;margin-top:8px">➕ Nuevo recordatorio</button>';
   const now = new Date(), def = new Date(now.getTime() + 36e5);
   return h + `<div class="field"><label>¿Qué quieres que te recuerde?</label><input id="remTxt" type="text" placeholder="Ej.: Preparar la masa para mañana" style="${inp};width:100%;box-sizing:border-box" autocomplete="off"></div>` +
-    `<div class="field"><label>Receta (opcional)</label><select id="remRec"><option value="">— Ninguna —</option>${recs}</select></div>` +
+    `<div class="field"><label>Receta (opcional)</label><div id="remSel"></div><input id="remQ" type="search" placeholder="🔎 Busca una receta: escribe unas letras" style="${inp};width:100%;box-sizing:border-box" autocomplete="off"><div id="remRes"></div></div>` +
     `<div class="field"><label>Día y hora</label><div style="display:flex;gap:8px"><input id="remD" type="date" value="${ymd(def)}" min="${ymd(now)}" style="${inp}"><input id="remT" type="time" value="${String(def.getHours()).padStart(2, '0')}:${String(def.getMinutes()).padStart(2, '0')}" style="${inp}"></div></div>` +
     '<div class="chips" style="margin:6px 0"><button class="chip" data-rem="q" data-v="h1" type="button">En 1 hora</button><button class="chip" data-rem="q" data-v="n21" type="button">Esta noche 21:00</button><button class="chip" data-rem="q" data-v="m9" type="button">Mañana 9:00</button><button class="chip" data-rem="q" data-v="m18" type="button">Mañana 18:00</button></div>' +
     '<div style="display:flex;gap:8px;margin-top:8px"><button class="btn secondary" data-rem="cancel" type="button" style="flex:1">Cancelar</button><button class="btn" data-rem="save" type="button" style="flex:1">⏰ Crear aviso</button></div>';
@@ -4467,7 +4466,7 @@ async function remList() {
   } catch (e) { el.innerHTML = '<small style="color:var(--muted)">No se pudieron cargar los recordatorios.</small>'; }
 }
 async function remSave() {
-  const txt = ($('remTxt').value || '').trim(), rid = $('remRec').value, d = $('remD').value, t = $('remT').value;
+  const txt = ($('remTxt').value || '').trim(), rid = REM.rid, d = $('remD').value, t = $('remT').value;
   const rec = RECIPES.find(x => x.id === rid);
   if (!txt && !rec) return toast('Escribe qué quieres recordar o elige una receta');
   if (!d || !t) return toast('Elige día y hora');
@@ -4476,14 +4475,27 @@ async function remSave() {
   try {
     const { error } = await sb.from('push_queue').insert({ user_id: db.user.id, tag: 'rem|' + Date.now().toString(36), title: '⏰ ' + (txt || ('Receta: ' + rec.name)), body: rec ? (txt ? 'Receta: ' : '') + (txt ? rec.name : 'Recordatorio') : 'Recordatorio', send_at: at.toISOString() });
     if (error) throw error;
-    REM.open = false; toast('⏰ Aviso creado para ' + remFmt(at.toISOString()).toLowerCase()); pushDraw();
+    REM.open = false; REM.rid = ''; toast('⏰ Aviso creado para ' + remFmt(at.toISOString()).toLowerCase()); pushDraw();
   } catch (e) { toast('No se pudo crear: ' + e.message); }
 }
-$('optBody').addEventListener('change', e => { if (e.target.id !== 'remRec') return; const r = RECIPES.find(x => x.id === e.target.value), t = $('remTxt'); if (r && t && !t.value.trim()) t.value = 'Preparar ' + r.name; });
+function remSel() {
+  const el = $('remSel'); if (!el) return; const r = RECIPES.find(x => x.id === REM.rid);
+  el.innerHTML = r ? `<div class="chips" style="margin:0 0 8px"><button class="chip on" data-rem="unpick" type="button">🍽️ ${esc(r.name)} ✕</button></div>` : '';
+  const q = $('remQ'); if (q) q.style.display = r ? 'none' : '';
+}
+$('optBody').addEventListener('input', e => {
+  if (e.target.id !== 'remQ') return;
+  const ws = norm(e.target.value).split(/\s+/).filter(Boolean), out = $('remRes'); if (!out) return;
+  if (!ws.length) { out.innerHTML = ''; return; }
+  const hit = RECIPES.filter(r => ws.every(w => norm(r.name).includes(w))).slice(0, 6);
+  out.innerHTML = hit.length ? hit.map(r => `<button class="chip" data-rem="pick" data-id="${esc(r.id)}" type="button" style="display:block;width:100%;text-align:left;margin-top:6px">🍽️ ${esc(r.name)}</button>`).join('') : '<small style="color:var(--muted);display:block;margin-top:6px">No hay ninguna receta con esas palabras.</small>';
+});
 $('optBody').addEventListener('click', async e => {
   const b = e.target.closest('[data-rem]'); if (!b) return; const a = b.dataset.rem;
-  if (a === 'open') { REM.open = true; await pushDraw(); const t = $('remTxt'); if (t) t.focus(); return; }
-  if (a === 'cancel') { REM.open = false; return pushDraw(); }
+  if (a === 'open') { REM.open = true; REM.rid = ''; await pushDraw(); const t = $('remTxt'); if (t) t.focus(); return; }
+  if (a === 'cancel') { REM.open = false; REM.rid = ''; return pushDraw(); }
+  if (a === 'pick') { const r = RECIPES.find(x => x.id === b.dataset.id); if (!r) return; REM.rid = r.id; const t = $('remTxt'); if (t && !t.value.trim()) t.value = 'Preparar ' + r.name; $('remQ').value = ''; $('remRes').innerHTML = ''; return remSel(); }
+  if (a === 'unpick') { REM.rid = ''; remSel(); const q = $('remQ'); if (q) q.focus(); return; }
   if (a === 'save') return remSave();
   if (a === 'del') { try { const { error } = await sb.from('push_queue').delete().eq('id', b.dataset.id); if (error) throw error; toast('🗑️ Recordatorio borrado'); } catch (er) { toast('No se pudo borrar: ' + er.message); } return remList(); }
   if (a === 'q') {
