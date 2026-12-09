@@ -495,7 +495,7 @@ html #locBar .locbtn{padding:5px 2px 4px}
 html #locBar .locbtn span{font-size:17px;margin-bottom:0}
 html #tab-pantry .tools{margin-top:6px!important;margin-bottom:6px}
 #pLegend{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;font-size:10.5px;gap:10px;scrollbar-width:none}#pLegend::-webkit-scrollbar{display:none}
-html.kb header,html.kb #nav{display:none}
+html.kb header{display:none}
 html.kb main{padding-top:6px}
 html.kb #tab-pantry>.sheet-top,html.kb #tab-recipes>.sheet-top{display:none}
 html.kb #tab-pantry>:not(.tools):not(#pantryList):not(#pantryCount):not(#locBar),html.kb #tab-recipes>:not(.tools):not(#recipeList):not(#recipeCount){display:none}
@@ -6612,7 +6612,10 @@ document.addEventListener('click', async e => {
 // v157 · modo teclado: al escribir en un buscador se encoge todo lo de arriba
 { const root = document.documentElement; let tm; const isS = el => !!(el && el.matches && el.matches('#pantrySearch,#recipeSearch'));
   document.addEventListener('focusin', e => { if (isS(e.target)) { clearTimeout(tm); root.classList.add('kb'); } });
-  document.addEventListener('focusout', e => { if (isS(e.target)) { clearTimeout(tm); tm = setTimeout(() => { if (!isS(document.activeElement)) root.classList.remove('kb'); }, 450); } }); }
+  document.addEventListener('focusout', e => { if (isS(e.target)) { clearTimeout(tm); tm = setTimeout(() => { if (!isS(document.activeElement)) root.classList.remove('kb'); }, 450); } });
+  // si el teclado se cierra sin quitar el foco (botón atrás), o se cambia de pestaña, se sale del modo teclado
+  const vv = window.visualViewport; if (vv) { let mx = vv.height; vv.addEventListener('resize', () => { mx = Math.max(mx, vv.height); if (vv.height > mx * 0.85) root.classList.remove('kb'); }); }
+  document.addEventListener('click', e => { if (e.target.closest('#nav')) root.classList.remove('kb'); }, true); }
 // v157 · cabecera más pequeña y modo teclado en despensa y recetas
 // v156 · despensa compacta: icono 🍲 a la derecha en los platos cocinados
 // v155 · revisión rápida: unidades editables con el tick verde
