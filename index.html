@@ -3292,7 +3292,7 @@ async function useDishPortion(id) {
 function afterCooked(day, meal, id) {
   const key = meal + ':' + id; if ((MENU[day]._tup || []).includes(key)) return;
   const r = RECIPES.find(x => x.id === id), planned = MENU.reduce((n, d) => n + (d._tup || []).filter(k => k.endsWith(':' + id) && !(d._done || []).includes(k)).length, 0), x2 = (MENU[day]._x2 || []).includes(key);
-  if (r && (planned || x2 || planN(MENU[day], meal, id) || +r.servings >= 6)) return autoPortions(id, planN(MENU[day], meal, id) || mealsOf(r), day); askRating(id);
+  if (r && (planned || x2 || planN(MENU[day], meal, id) || +r.servings >= 6)) return autoPortions(id, planN(MENU[day], meal, id) || mealsOf(r), day, planMode(MENU[day], meal, id)); askRating(id);
 }
 let tupCtx = null;
 function drawTupper(id, then, manual) {
@@ -4139,50 +4139,58 @@ function offerPara4(day, meal, id) {
 }
 const multOf = (d, k, id) => { const key = k + ':' + id, e = ((d || {})._xn || []).find(x => x.startsWith(key + '|')); if (e && (d._x2 || []).includes(key)) return +e.split('|')[1] || 2; return ((d || {})._x2 || []).includes(key) ? 2 : 1; };
 const planN = (d, k, id) => { const e = ((d || {})._xn || []).find(x => x.startsWith(k + ':' + id + '|')); return e ? (+e.split('|')[2] || 0) : 0; };
-const mxDn = i => { const t = DAYS[i].slice(0, 3).toLowerCase(); return t[0].toUpperCase() + t.slice(1); };
+const planMode = (d, k, id) => { const e = ((d || {})._xn || []).find(x => x.startsWith(k + ':' + id + '|')); return e ? (e.split('|')[3] || '') : ''; };
+const mxDn = i => { const t = DAYS[i % 7].slice(0, 3).toLowerCase(); return t[0].toUpperCase() + t.slice(1); };
 let mx = null;
 const mxCalc = c => { const mult = Math.max(1, Math.ceil(c.N * 2 / c.sv)), P = Math.max(2, Math.round(c.sv * mult / 2)); return { mult, P, left: P - 1 }; };
 function para4(day, meal, id, auto) {
   const r = RECIPES.find(x => x.id === id); if (!r) return;
   if (MENU.some(d => (d._tup || []).some(k => k.endsWith(':' + id) && !(d._done || []).includes(k)))) return auto ? null : toast('Esa receta ya tiene su 2.ª ración colocada');
-  const sv = +r.servings || 4; mx = { day, meal, id, sv, N: sv >= 4 ? Math.max(2, Math.min(6, Math.round(sv / 2))) : 2, sel: new Set() };
-  if (['comida', 'cena'].includes(meal) && day < 6) mx.sel.add('1|' + meal);
+  const sv = +r.servings || 4; mx = { day, meal, id, sv, N: sv >= 4 ? Math.max(2, Math.min(6, Math.round(sv / 2))) : 2, sel: new Set(), mode: 'f' };
+  if (['comida', 'cena'].includes(meal)) mx.sel.add('1|' + meal);
   mxDraw();
 }
 function mxDraw() {
   const c = mx, r = c && RECIPES.find(x => x.id === c.id); if (!r) return; const { mult, P, left } = mxCalc(c); while (c.sel.size > left) c.sel.delete([...c.sel].pop());
   const ml = k => { const m = MEALS.find(x => x[0] === k) || ['', k, '']; return m[2] + ' ' + m[1]; }, opts = [];
   if (['comida', 'cena'].includes(c.meal)) opts.push({ off: 0, k: c.meal === 'comida' ? 'cena' : 'comida' });
-  for (let off = 1; c.day + off <= 6 && off <= 4; off++) ['comida', 'cena'].forEach(k => opts.push({ off, k }));
+  for (let off = 1; off <= 5; off++) ['comida', 'cena'].forEach(k => opts.push({ off, k }));
   const nSel = c.sel.size, fz = Math.max(0, left - nSel), sc = $('pBody').scrollTop;
   openP(pHead('🍲 ' + esc(r.name), 'Cocinas el ' + mxDn(c.day) + ' · ' + ml(c.meal).replace(/^\S+\s/, '') + '. Esa es la 1.ª comida.') +
     `<div style="margin-top:12px"><b>¿Cuántas comidas sacas en total?</b></div><div class="chips" style="margin:6px 0">${[2, 3, 4, 5, 6].map(n => `<button type="button" class="chip${n === c.N ? ' on' : ''}" data-mx="n|${n}" style="min-width:52px;min-height:48px;font-size:1.15rem;font-weight:800;justify-content:center">${n}</button>`).join('')}</div>` +
     (P !== c.N ? `<div class="notice">Con esta receta salen ${P} comidas (la compra se multiplica ×${mult}).</div>` : mult > 1 ? `<div class="notice">La compra se multiplica ×${mult}.</div>` : '') +
-    `<div style="margin-top:12px"><b>¿Cuándo comes ${left === 1 ? 'la otra' : 'las otras ' + left}?</b> <small style="color:var(--muted)">Toca los días. Lo que no pongas va al congelador.</small></div>` +
-    (opts.length ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${opts.map(o => { const on = c.sel.has(o.off + '|' + o.k); return `<button class="btn${on ? '' : ' secondary'}" data-mx="t|${o.off}|${o.k}" type="button" style="min-height:58px">${on ? '✓ ' : ''}${mxDn(c.day + o.off)}<br><small>${ml(o.k)}</small></button>`; }).join('')}</div>` : '<div class="notice">No quedan días en esta semana: irán al congelador.</div>') +
-    `<div class="notice" style="margin-top:10px">📅 En el menú: <b>${nSel}</b> de ${left} · 🧊 Al congelador: <b>${fz}</b></div>` +
+    `<div style="margin-top:12px"><b>¿Cuándo comes ${left === 1 ? 'la otra' : 'las otras ' + left}?</b> <small style="color:var(--muted)">Toca los días (también la semana siguiente). Lo que no pongas va al congelador.</small></div>` +
+    (opts.length ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${opts.map(o => { const on = c.sel.has(o.off + '|' + o.k); return `<button class="btn${on ? '' : ' secondary'}" data-mx="t|${o.off}|${o.k}" type="button" style="min-height:58px">${on ? '✓ ' : ''}${mxDn(c.day + o.off)}<br><small>${ml(o.k)}${c.day + o.off > 6 ? ' · sem. siguiente' : ''}</small></button>`; }).join('')}</div>` : '<div class="notice">No quedan días en esta semana: irán al congelador.</div>') +
+    (fz > 0 ? `<div style="margin-top:12px"><b>Las ${fz} que sobran, ¿dónde?</b></div><div class="chips" style="margin:6px 0"><button type="button" class="chip${c.mode === 'f' ? ' on' : ''}" data-mx="m|f" style="min-height:46px;justify-content:center">❄️ Frigorífico<br><small>y congelo luego</small></button><button type="button" class="chip${c.mode === 'z' ? ' on' : ''}" data-mx="m|z" style="min-height:46px;justify-content:center">🧊 Congelador<br><small>directo</small></button></div>` : '') +
+    `<div class="notice" style="margin-top:10px">📅 En el menú: <b>${nSel}</b> de ${left}${fz ? ' · ' + (c.mode === 'f' ? '❄️ Al frigorífico (3 días, te aviso para congelar)' : '🧊 Al congelador') + ': <b>' + fz + '</b>' : ''}</div>` +
     `<button class="btn" data-mx="go" type="button" style="width:100%;min-height:54px;margin-top:6px">✅ Poner en el menú</button><button class="btn secondary" data-mx="one" type="button" style="width:100%;min-height:48px;margin-top:8px">Solo 1 comida</button>`);
   $('pBody').scrollTop = sc;
 }
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const t = e.target.closest('[data-mx]'); if (!t || !mx) return; e.stopPropagation(); e.preventDefault(); const [a, x, y] = t.dataset.mx.split('|'), c = mx;
   if (a === 'n') { c.N = +x; return mxDraw(); }
+  if (a === 'm') { c.mode = x; return mxDraw(); }
   if (a === 't') { const key = x + '|' + y, { left } = mxCalc(c); if (c.sel.has(key)) c.sel.delete(key); else { if (c.sel.size >= left) return toast('Ya has colocado todas: quita una para cambiar'); c.sel.add(key); } return mxDraw(); }
   if (a === 'one') { mx = null; closePModal(); return toast('Una sola comida'); }
   if (a === 'go') {
     mx = null; closePModal(); const { mult, P } = mxCalc(c), d = MENU[c.day], key = c.meal + ':' + c.id;
-    d._x2 = (d._x2 || []).filter(k => k !== key); d._xn = (d._xn || []).filter(k => !k.startsWith(key + '|')); if (mult >= 2) d._x2.push(key); d._xn.push(key + '|' + mult + '|' + P);
-    [...c.sel].forEach(sv => { const [off, k] = sv.split('|'), di = c.day + (+off); slotSet(di, k, -1, c.id); MENU[di]._tup = [...(MENU[di]._tup || []), k + ':' + c.id]; });
+    d._x2 = (d._x2 || []).filter(k => k !== key); d._xn = (d._xn || []).filter(k => !k.startsWith(key + '|')); if (mult >= 2) d._x2.push(key); d._xn.push(key + '|' + mult + '|' + P + '|' + c.mode);
+    const nxt = [];
+    [...c.sel].forEach(sv => { const [off, k] = sv.split('|'), di = c.day + (+off); if (di > 6) { nxt.push([di - 7, k]); return; } slotSet(di, k, -1, c.id); MENU[di]._tup = [...(MENU[di]._tup || []), k + ':' + c.id]; });
     if (!d._x2.length) delete d._x2;
-    renderMenu(); persistWeek(); const fz = Math.max(0, P - 1 - c.sel.size);
-    toast('🍲 ' + P + ' comidas: ' + (c.sel.size + 1) + ' en el menú' + (fz ? ' y ' + fz + ' al congelador al cocinar' : ''));
+    renderMenu(); persistWeek();
+    if (nxt.length) { const ws2 = ymd(addDays(parseYmd(WS), 7)); try { const m2 = normMenu(await db.week(ws2)); nxt.forEach(([dd, k]) => { if (!slotItems(m2[dd][k]).includes(c.id)) m2[dd][k] = [...slotItems(m2[dd][k]), c.id]; m2[dd]._tup = [...new Set([...(m2[dd]._tup || []), k + ':' + c.id])]; }); await db.saveWeek(ws2, m2); delete wcache[ws2]; } catch (er) { toast('No se pudo poner en la semana siguiente: ' + er.message); } }
+    const fz = Math.max(0, P - 1 - c.sel.size);
+    toast('🍲 ' + P + ' comidas: ' + (c.sel.size + 1) + ' en el menú' + (nxt.length ? ' (' + nxt.length + ' en la semana siguiente)' : '') + (fz ? ' y ' + fz + (c.mode === 'f' ? ' al frigorífico al cocinar' : ' al congelador al cocinar') : ''));
   }
 }, true);
-async function autoPortions(id, total, day) {
+async function autoPortions(id, total, day, mode) {
   const r = RECIPES.find(x => x.id === id), left = Math.max(0, total - 1); if (!r || !left) return askRating(id);
   let planned = 0, gap = 9; MENU.forEach((d, di) => { const c = (d._tup || []).filter(k => k.endsWith(':' + id) && !(d._done || []).includes(k)).length; if (c) { planned += c; gap = Math.min(gap, di - day); } });
-  const fr = gap <= 2 ? Math.min(planned, left) : 0, fz = left - fr, put = async (loc, n) => { if (n <= 0) return; const ex = PANTRY.find(p => p.recipe_id === id && pLocOf(p) === loc); if (ex) { ex.units = Number(ex.units ?? 1) + n; await db.setUnits(ex.id, ex.units); } else await db.addPantry([{ name: r.name + ' (cocinado)', quantity: 'comidas', units: n, location: loc, entry_date: ymd(new Date()), expiry_date: ymd(addDays(new Date(), EXPDAYS[loc])), recipe_id: id }]); };
-  try { await put('frigorifico', fr); await put('congelador', fz); await loadPantry(); toast('🍲 Sobras guardadas: ' + [fr ? fr + ' en el frigorífico' : '', fz ? fz + ' en el congelador' : ''].filter(Boolean).join(' y ')); } catch (e) { toast('No se pudieron guardar las sobras: ' + e.message); }
+  try { const m2 = normMenu(await db.week(ymd(addDays(parseYmd(WS), 7)))); m2.forEach((d, di) => { const c = (d._tup || []).filter(k => k.endsWith(':' + id) && !(d._done || []).includes(k)).length; if (c) { planned += c; gap = Math.min(gap, di + 7 - day); } }); } catch (e) {}
+  const pl = Math.min(planned, left), ex = left - pl; let fr = gap <= 2 ? pl : 0, fz = gap <= 2 ? 0 : pl; if (mode === 'f') fr += ex; else fz += ex;
+  const put = async (loc, n) => { if (n <= 0) return; const ex = PANTRY.find(p => p.recipe_id === id && pLocOf(p) === loc); if (ex) { ex.units = Number(ex.units ?? 1) + n; await db.setUnits(ex.id, ex.units); } else await db.addPantry([{ name: r.name + ' (cocinado)', quantity: 'comidas', units: n, location: loc, entry_date: ymd(new Date()), expiry_date: ymd(addDays(new Date(), EXPDAYS[loc])), recipe_id: id }]); };
+  try { await put('frigorifico', fr); await put('congelador', fz); await loadPantry(); toast('🍲 Sobras guardadas: ' + [fr ? fr + ' en el frigorífico' : '', fz ? fz + ' en el congelador' : ''].filter(Boolean).join(' y ') + (fr && mode === 'f' ? '. Congela desde 🔔 lo que no vayas a comer pronto.' : '')); } catch (e) { toast('No se pudieron guardar las sobras: ' + e.message); }
   askRating(id);
 }
 document.addEventListener('click', e => {
@@ -4265,7 +4273,7 @@ function moveDraw() {
 }
 const GUIDE = [['📍', 'Hoy', 'Pantalla con lo que toca cocinar hoy, lo que sacar del congelador y lo que falta.', 'today'], ['🍲', 'Para 4 y sobras', 'Al añadir una receta de 4+ raciones, la 2.ª comida se coloca sola otro día. Se ajusta en Opciones.', ''], ['🔄', 'Cambiar un ingrediente', 'En una receta del menú, o desde el aviso «faltan»: usa otro producto que tengas (pavo en vez de vacuno).', ''], ['📅', 'Mover a otro día', 'En una receta del menú: la cambia de día o comida y arrastra su sobra.', ''], ['📋', '¿Cocinaste esto?', 'Tarjeta del menú con lo de días anteriores sin marcar.', ''], ['🛍️', 'Modo súper', 'La compra a pantalla completa, por secciones.', 'super'], ['🗺️', 'Mapa', 'Congelador, frigorífico y despensa dibujados, con lo que hay en cada zona.', 'map'], ['✅', 'Revisión rápida', 'Repasa la despensa producto a producto en un par de minutos.', 'review'], ['📅', 'Sin fecha', 'Pon la caducidad a los productos que no la tienen.', 'dates'], ['📦', 'Lotes y 📭 Abrir', 'Mismo producto con fechas distintas (gasta el más antiguo) y caducidad tras abrir.', ''], ['🔁', 'Recurrentes y lo de siempre', 'Productos que entran solos en la compra y avisos de lo que te falta.', ''], ['📉', 'Apuntar lo bajo mínimo', 'Botón en la Compra que añade de golpe todo lo que está bajo mínimo.', 'low'], ['🥕', 'Con lo que tengo', 'En Recetas: ordena por lo que puedes cocinar sin comprar (con sustitutos).', 'recipes'], ['🧑‍🍳', 'Sesión de cocina', 'Elige 2-3 recetas del menú y te ordena los pasos para cocinarlas a la vez (horno, fuegos, tiempos) y te dice qué sobra para congelar.', 'sess'], ['🥬', 'Empezado, por gastar', 'Lo que te queda a medias (½ cebolla…) sale en la tarjeta de la mañana, con recetas para gastarlo.', 'part'], ['❄️', 'Congelados viejos', 'Lo que lleva 2 meses o más en el congelador sale en la tarjeta de la mañana y en Despensa, con recetas para gastarlo.', 'oldfrz'], ['🏷️', 'Etiquetas de recetas', 'En cada receta puedes marcarla como Rápida, Batch, De domingo… Se filtra en Recetas, se busca por ellas y se puede usar en «Vaciar despensa».', 'tags'], ['🍽️', 'Sin comprar nada', 'En Recetas: las que puedes hacer ahora con lo que tienes en casa, y las que solo necesitan una cosa.', 'nobuy'], ['🧺', 'Prioridad a lo que tengo', 'En ⚙️ Opciones → ⚡ Automatismos eliges cuánto pesa lo que ya tienes en casa al rellenar huecos, crear menús y recomendar recetas. En «Alta» o «Máxima», las que no obligan a comprar salen primero.', 'auto'], ['🧊', 'Mi congelador', 'En Despensa: busca lo que tienes congelado, planifica los platos cocinados en el menú, sácalos o apunta que te has comido una ración. Los platos cocinados no pasan de 1 mes.', 'frz'], ['🛒', 'Compra: súper, precios y repaso', 'En Compra: asigna cada producto a un súper y filtra la lista, apunta precios para ver el total aproximado y haz un repaso rápido antes de ir. Los tickets que leas actualizan los precios.', 'shop'], ['🕘', 'Historial automático', 'Lo que la app ha hecho sola (descuentos, sobras, menú propuesto…) con botón para deshacerlo. En Opciones → Automatismos.', 'hist'], ['⚡', 'Automatismos', 'Descuento sin preguntar en recetas habituales, menú propuesto el domingo, aviso «¿cocinaste?» con botones y resumen semanal. Se ajustan en Opciones.', 'auto'], ['🔔', 'Avisos en el móvil', 'Te avisa de sacar algo del congelador y de lo que caduca, con la app cerrada. Se activa en Opciones.', 'push'], ['🪲', 'Registro de errores', 'Copia los fallos de la app para enviármelos.', 'errlog']];
 function guideOpen() { openP(pHead('💡 Guía de funciones', 'Toca «Ir» para abrir las que tienen botón.') + GUIDE.map(g => `<div class="grow"><div class="grow1" style="flex-wrap:wrap"><b style="flex:1;min-width:200px">${g[0]} ${esc(g[1])}<br><small style="font-weight:400">${esc(g[2])}</small></b>${g[3] ? `<button class="btn secondary" data-gd="${g[3]}" type="button">Ir</button>` : ''}</div></div>`).join('')); }
-const APP_V = 'v161';
+const APP_V = 'v163';
 function errReport() { let l = []; try { l = JSON.parse(localStorage.getItem('pandi-errlog') || '[]'); } catch (e) {} return ['Pandi ' + APP_V + ' · ' + new Date().toLocaleString('es-ES'), navigator.userAgent, screen.width + 'x' + screen.height + ' · ' + (navigator.onLine ? 'online' : 'sin conexión') + (typeof OFFLINE !== 'undefined' && OFFLINE ? ' (copia local)' : ''), 'Recetas ' + RECIPES.length + ' · Despensa ' + PANTRY.length, 'Errores: ' + (l.length ? '\n' + l.join('\n') : 'ninguno')].join('\n'); }
 function errOpen() { let l = []; try { l = JSON.parse(localStorage.getItem('pandi-errlog') || '[]'); } catch (e) {} openP(pHead('🪲 Registro de errores', 'Pulsa «Copiar informe» y pégalo en el chat: lleva la versión, el móvil y los últimos fallos.') + (l.length ? `<div class="notice" style="font-size:.8rem;word-break:break-word">${l.slice().reverse().map(esc).join('<br><br>')}</div>` : '<div class="notice">No hay errores registrados 🎉</div>') + `<div class="chips" style="margin-top:10px"><button class="btn" data-errcopy="1" type="button" style="flex:1;min-height:52px">📋 Copiar informe</button>${l.length ? '<button class="btn secondary" data-errclr="1" type="button" style="flex:1;min-height:52px">Borrar</button>' : ''}</div>`); }
 document.addEventListener('click', async e => {
@@ -5739,7 +5747,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('click', e => { const b = e.target.closest('[data-pw-open]'); if (!b) return; e.stopImmediatePropagation(); e.preventDefault(); pwOpen(WS === nextWs() ? 1 : 0); }, true);
 
 // v53 · sobras de 1-2 días → frigorífico; solo lo que tarda más va al congelador
-autoPortions = async function (id, total, day) {
+autoPortions = async function (id, total, day, mode) {
   const r = RECIPES.find(x => x.id === id), left = Math.max(0, total - 1); if (!r || !left) return askRating(id);
   const base = addDays(parseYmd(WS), day), found = [];
   for (const ws of [WS, ymd(addDays(parseYmd(WS), 7))]) {
@@ -5750,9 +5758,9 @@ autoPortions = async function (id, total, day) {
     })));
   }
   found.sort((a, b) => a - b); const plan = found.slice(0, left); let fr = plan.filter(o => o <= 2).length, fz = plan.length - fr; const free = left - plan.length;
-  if (free > 0) { if (!plan.length) { fr += 1; fz += free - 1; } else fz += free; }
+  if (free > 0) { if (mode === 'f') fr += free; else if (mode === 'z') fz += free; else if (!plan.length) { fr += 1; fz += free - 1; } else fz += free; }
   const put = async (loc, n) => { if (n <= 0) return; const ex = PANTRY.find(p => p.recipe_id === id && pLocOf(p) === loc); if (ex) { ex.units = Number(ex.units ?? 1) + n; await db.setUnits(ex.id, ex.units); } else await db.addPantry([{ name: r.name + ' (cocinado)', quantity: 'comidas', units: n, location: loc, entry_date: ymd(new Date()), expiry_date: ymd(addDays(new Date(), EXPDAYS[loc])), recipe_id: id }]); };
-  try { await put('frigorifico', fr); await put('congelador', fz); await loadPantry(); toast('🍲 Sobras guardadas: ' + [fr ? fr + ' en el frigorífico' : '', fz ? fz + ' en el congelador' : ''].filter(Boolean).join(' y ')); } catch (e) { toast('No se pudieron guardar las sobras: ' + e.message); }
+  try { await put('frigorifico', fr); await put('congelador', fz); await loadPantry(); toast('🍲 Sobras guardadas: ' + [fr ? fr + ' en el frigorífico' : '', fz ? fz + ' en el congelador' : ''].filter(Boolean).join(' y ') + (fr && mode === 'f' ? '. Congela desde 🔔 lo que no vayas a comer pronto.' : '')); } catch (e) { toast('No se pudieron guardar las sobras: ' + e.message); }
   askRating(id);
 };
 
